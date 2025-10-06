@@ -1,0 +1,28 @@
+@using Markdig
+@inject IJSRuntime JSRuntime
+
+@((MarkupString)RenderedContent)
+
+@code {
+    [Parameter] public string Content { get; set; } = string.Empty;
+    
+    private string RenderedContent = string.Empty;
+    
+    // Static cached pipeline - shared across all instances
+    private static readonly MarkdownPipeline _pipeline = new MarkdownPipelineBuilder()
+        .UseAdvancedExtensions()
+        .UseSoftlineBreakAsHardlineBreak()
+        .Build();
+    
+    protected override void OnParametersSet()
+    {
+        if (!string.IsNullOrWhiteSpace(Content))
+        {
+            RenderedContent = Markdown.ToHtml(Content, _pipeline);
+        }
+        else
+        {
+            RenderedContent = string.Empty;
+        }
+    }
+}

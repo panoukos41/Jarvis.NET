@@ -1,0 +1,255 @@
+@page "/"
+@page "/chat"
+@using Jarvis.NET.Services
+@using Jarvis.NET.Web.Components
+@using Jarvis.NET.Models.OpenAI
+@inject AssistantService Assistant
+@inject IJSRuntime JSRuntime
+
+<PageTitle>JARVIS - AI Assistant</PageTitle>
+
+<div class="chat-container">
+    <div class="chat-header">
+        <div class="header-content">
+            <div class="logo">
+                <div class="arc-reactor"></div>
+                <h1>JARVIS</h1>
+            </div>
+            <div class="status-indicator @(isLoading ? "loading" : "ready")">
+                @if (isLoading)
+                {
+                    <span class="pulse"></span>
+                    <span>Processing...</span>
+                }
+                else
+                {
+                    <span class="dot"></span>
+                    <span>Ready</span>
+                }
+            </div>
+            <div class="chat-controls">
+                <button @onclick="ClearHistory" class="clear-button" title="Clear chat history" disabled="@(messages.Count == 0)">
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none">
+                        <path d="M3 6H5H21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        <path d="M8 6V4C8 3.46957 8.21071 2.96086 8.58579 2.58579C8.96086 2.21071 9.46957 2 10 2H14C14.5304 2 15.0391 2.21071 15.4142 2.58579C15.7893 2.96086 16 3.46957 16 4V6M19 6V20C19 20.5304 18.7893 21.0391 18.4142 21.4142C18.0391 21.7893 17.5304 22 17 22H7C6.46957 22 5.96086 21.7893 5.58579 21.4142C5.21071 21.0391 5 20.5304 5 20V6H19Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
+                    Clear
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="chat-messages" @ref="messagesContainer" style="scroll-behavior: smooth;">
+        @if (messages.Count == 0)
+        {
+            <div class="welcome-message">
+                <div class="welcome-content">
+                    <div class="arc-reactor-large"></div>
+                    <h2>Welcome to JARVIS</h2>
+                    <p>Your AI assistant is ready to help. Ask me anything!</p>
+                </div>
+            </div>
+        }
+        else
+        {
+            @foreach (var message in messages)
+            {
+                <div class="message @(message.IsUser ? "user-message" : "assistant-message")">
+                    <div class="message-content">
+                        <div class="message-avatar">
+                            @if (message.IsUser)
+                            {
+                                <div class="user-avatar">U</div>
+                            }
+                            else
+                            {
+                                <div class="jarvis-avatar">
+                                    <div class="mini-arc-reactor"></div>
+                                </div>
+                            }
+                        </div>
+                        <div class="message-text">
+                            @if (message.IsUser)
+                            {
+                                <div class="user-content">@message.Content</div>
+                            }
+                            else
+                            {
+                                @if (message == messages.LastOrDefault() && isLoading)
+                                {
+                                    <div class="typing-indicator">
+                                        <div class="typing-dots">
+                                            <span></span>
+                                            <span></span>
+                                            <span></span>
+                                        </div>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="assistant-content">
+                                        <MarkdownRenderer Content="@message.Content" />
+                                    </div>
+                                }
+                            }
+                        </div>
+                    </div>
+                    <div class="message-time">
+                        @message.Timestamp.ToString("HH:mm")
+                    </div>
+                </div>
+            }
+        }
+        <div id="messages-end" style="height: 1px;"></div>
+    </div>
+
+    <div class="chat-input-container">
+        <div class="input-wrapper">
+            <input @bind="userInput" 
+                   @bind:event="oninput"
+                   @onkeydown="HandleKeyPress" 
+                   @ref="inputElement"
+                   placeholder="Ask JARVIS anything..." 
+                   disabled="@isLoading"
+                   class="chat-input" />
+            <button @onclick="SendMessage" 
+                    disabled="@(isLoading || string.IsNullOrWhiteSpace(userInput))" 
+                    class="send-button">
+                @if (isLoading)
+                {
+                    <div class="loading-spinner"></div>
+                }
+                else
+                {
+                    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
+                        <path d="M2 21L23 12L2 3V10L17 12L2 14V21Z" fill="currentColor"/>
+                    </svg>
+                }
+            </button>
+        </div>
+    </div>
+</div>
+
+@code {
+    private List<ChatMessage> messages = new();
+    private List<Message> conversationHistory = new();
+    private string userInput = string.Empty;
+    private bool isLoading = false;
+    private ElementReference messagesContainer;
+    private ElementReference inputElement;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            await inputElement.FocusAsync();
+        }
+    }
+
+    private async Task HandleKeyPress(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter" && !e.ShiftKey && !isLoading && !string.IsNullOrWhiteSpace(userInput))
+        {
+            await SendMessage();
+        }
+    }
+
+    private async Task SendMessage()
+    {
+        if (string.IsNullOrWhiteSpace(userInput) || isLoading)
+            return;
+
+        var userMessage = userInput.Trim();
+        userInput = string.Empty;
+        
+        // Add user message to UI
+        messages.Add(new ChatMessage 
+        { 
+            Content = userMessage, 
+            IsUser = true, 
+            Timestamp = DateTime.Now 
+        });
+
+        // Add user message to conversation history
+        conversationHistory.Add(new Message 
+        { 
+            Role = "user", 
+            Content = userMessage 
+        });
+
+        // Add placeholder for assistant response
+        var assistantMessage = new ChatMessage 
+        { 
+            Content = "", 
+            IsUser = false, 
+            Timestamp = DateTime.Now 
+        };
+        messages.Add(assistantMessage);
+        
+        isLoading = true;
+        StateHasChanged();
+        await ScrollToBottom();
+
+        try
+        {
+            // Get response from assistant with conversation history
+            var response = await Assistant.ProcessCommandAsync(userMessage, conversationHistory);
+            assistantMessage.Content = response;
+
+            // Add assistant response to conversation history
+            conversationHistory.Add(new Message 
+            { 
+                Role = "assistant", 
+                Content = response 
+            });
+        }
+        catch (Exception ex)
+        {
+            var errorMessage = $"I apologize, but I encountered an error: {ex.Message}";
+            assistantMessage.Content = errorMessage;
+            
+            // Add error response to conversation history
+            conversationHistory.Add(new Message 
+            { 
+                Role = "assistant", 
+                Content = errorMessage 
+            });
+        }
+        finally
+        {
+            isLoading = false;
+            StateHasChanged();
+            await ScrollToBottom();
+            await inputElement.FocusAsync();
+        }
+    }
+
+    private async Task ScrollToBottom()
+    {
+        try
+        {
+            await JSRuntime.InvokeVoidAsync("scrollToBottom", "messages-end");
+        }
+        catch (Exception)
+        {
+            // Ignore JS interop errors
+        }
+    }
+
+    private async Task ClearHistory()
+    {
+        if (isLoading) return;
+        
+        messages.Clear();
+        conversationHistory.Clear();
+        StateHasChanged();
+        await inputElement.FocusAsync();
+    }
+
+    private class ChatMessage
+    {
+        public string Content { get; set; } = string.Empty;
+        public bool IsUser { get; set; }
+        public DateTime Timestamp { get; set; }
+    }
+}
