@@ -2,6 +2,8 @@
 
 A sophisticated AI assistant inspired by Tony Stark's JARVIS, built with .NET 9 and powered by OpenAI's GPT models. Features real-time function calling, a sleek Iron Man-themed web interface, and JARVIS's characteristic personality.
 
+![Example conversation with Jarvis](img/conversation.png)
+
 ## Features
 
 - **AI Assistant with Personality**: Responds with JARVIS's sophisticated British wit
